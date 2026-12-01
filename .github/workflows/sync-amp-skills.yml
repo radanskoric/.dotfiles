@@ -1,0 +1,52 @@
+name: Sync Amp skills
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "files/.agents/skills/**"
+      - ".github/workflows/sync-amp-skills.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-amp-skills
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      AMP_API_KEY: ${{ secrets.AMP_API_KEY }}
+      SKILLS_REMOTE: https://ampcode.com/git/@user_01M4Z6VFPGC41NQNFXH15A9R2M/-/skills
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Amp CLI
+        run: |
+          curl -fsSL https://ampcode.com/install.sh | bash
+          echo "$HOME/.amp/bin" >> "$GITHUB_PATH"
+
+      - name: Push skills to Amp User Skills repository
+        run: |
+          mkdir "$RUNNER_TEMP/user-skills"
+          cd "$RUNNER_TEMP/user-skills"
+          git init -q -b main
+          git config credential.helper '!amp git-credential-helper'
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "$SKILLS_REMOTE"
+
+          if git ls-remote --exit-code origin main >/dev/null 2>&1; then
+            git fetch -q origin main
+            git reset -q --hard origin/main
+          fi
+
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a "$GITHUB_WORKSPACE/files/.agents/skills/." ./
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Skills already up to date."
+            exit 0
+          fi
+          git commit -q -m "Sync skills from $GITHUB_REPOSITORY@${GITHUB_SHA::7}"
+          git push origin HEAD:main
